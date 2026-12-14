@@ -167,17 +167,24 @@ reflected origin with `ACAC: true` means another site can read authenticated res
 | `unescaped regex` | high | The allow-list regex has an unescaped dot |
 | `unrecognized underscore` | high | An underscore in the Origin bypasses validation |
 | `broken parser` | high | A backtick in the Origin bypasses validation |
+| `any subdomain allowed` | medium | Every subdomain of the target is trusted, so one XSS or takeover anywhere is enough |
+| `preflight origin reflected` | high | The `OPTIONS` preflight reflects any origin, opening PUT, DELETE and JSON requests |
 | `third party allowed` | medium | A different host is trusted |
 | `wildcard value` | low | `*` is returned (browsers won't send credentials with it) |
-| `http origin allowed` | low | An unencrypted `http://` Origin is trusted |
+| `http origin allowed` | low | An unencrypted `http://` Origin is trusted by an HTTPS site |
+
+Any origin-trust finding without `Access-Control-Allow-Credentials: true` is reported as `low`,
+because the browser then sends no cookies and only data readable without a login is exposed.
 
 ## How it works
 
 For each URL, Corsy sends GET requests with a different `Origin` header each time: the site's own
 origin first, then a third-party origin, then variations of the site's name (prefixed, suffixed,
-with an underscore, a backtick, an altered dot) and `null`. If the response's
-`Access-Control-Allow-Origin` echoes back an origin it shouldn't trust, that's a finding. If the
-first probe shows the server sends no CORS headers at all, it stops there.
+with an underscore, a backtick, an altered dot, a subdomain) and `null`, then a preflight
+`OPTIONS` request as a browser would send before a PUT with an `Authorization` header. If the
+response's `Access-Control-Allow-Origin` echoes back an origin it shouldn't trust, that's a
+finding. A silent answer to the same-origin probe does not stop the scan, because frameworks such
+as Spring only send CORS headers to cross-origin requests.
 
 ## Comparison
 
@@ -191,9 +198,13 @@ first probe shows the server sends no CORS headers at all, it stops there.
 | Proxy (Burp) | None | `--proxy` |
 | Use in CI | Always exits `0` | `--fail-on-finding` exits `1` on a finding |
 | Hostnames without a scheme | Skipped | Treated as `https://` |
-| Automated tests | None | 9 tests, run in CI |
+| Server silent on same-origin requests (Spring) | Scan stops after the first probe, nothing found | Every probe still runs |
+| Target on a non-default port | Port glued into the middle of test origins (`http://host:8080.example.com`), giving wrong verdicts | Port kept at the end |
+| Reflection without credentials | Reported `high` | Reported `low`, with the reason |
+| Subdomain trust, preflight-only policies | Not checked | `any subdomain allowed`, `preflight origin reflected` |
+| Automated tests | None | 14 tests, run in CI |
 
-Use something else when you need preflight (`OPTIONS`) coverage or session-aware testing: Corsy only sends GET requests.
+Use something else when you need session-aware testing of many endpoints at once.
 
 ## What changed
 
@@ -232,6 +243,28 @@ resolved from the package's own location.
 Proxying through Burp, a non-zero exit for CI, a version flag, and acceptance of `example.com`
 style input with `#` comments and blank lines skipped.
 
+### Fixed: Spring-style servers were never tested
+
+Corsy sent the site's own origin first and stopped if the answer had no CORS headers. Spring's
+CORS support, and other frameworks, deliberately skip CORS headers for same-origin requests, so
+every Spring app looked like it had no CORS policy at all. Reproduced with a server that only
+answers cross-origin requests and validates them with a bypassable `endsWith` check: nothing found
+before, `pre-domain wildcard` found now.
+
+### Fixed: wrong verdicts for targets on a port
+
+Test origins were built from the URL's `host:port`, so a target on `:8080` was probed with origins
+like `http://target:8080.example.com`. Servers that split the port off read that as the real host,
+which turned a server that only trusts its own subdomains into a false `post-domain wildcard`. The
+port is now appended at the end of every test origin.
+
+### Added: subdomain trust, preflight checks, credential-aware severity
+
+`any subdomain allowed` (one XSS or takeover on any subdomain is then enough), `preflight origin
+reflected` (APIs that only answer CORS on the `OPTIONS` preflight guarding PUT, DELETE and JSON
+requests), and every origin-trust finding drops to `low` when the server does not allow
+credentials.
+
 ### Housekeeping
 
 `core/requester.py` mixed tabs and spaces in one block. It parsed fine, so this isn't a bug fix;
@@ -244,14 +277,16 @@ pip install pytest
 pytest -q
 ```
 
-Nine tests start a small local HTTP server that models each misconfiguration and assert that the
-scanner finds it, that a clean host returns nothing, that two findings never share state, that a
-hung host times out, and that input parsing behaves. GitHub Actions runs them on Python 3.10, 3.12
+Fourteen tests start small local HTTP servers that model each misconfiguration, including the
+way real frameworks behave (silent on same-origin requests, subdomain allow-lists, preflight-only
+policies, reflection without credentials), and assert that the scanner finds each one with the
+right class and severity, that a clean host returns nothing, that two findings never share state,
+that a hung host times out, and that input parsing behaves. GitHub Actions runs them on Python 3.10, 3.12
 and 3.13. Nothing leaves your machine.
 
 ## Limitations
 
-- GET requests only. It does not send preflight `OPTIONS` requests.
+- The preflight check uses one method (`PUT`) and two headers; it does not enumerate every method.
 - It reports the first misconfiguration it finds on a URL and stops, so a URL with two problems
   shows one.
 - `invalid value` appears in the checks database and in upstream's list of tests, but no code

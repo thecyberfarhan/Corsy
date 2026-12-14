@@ -30,3 +30,15 @@ def requester(url, scheme, headers, origin, timeout=10, proxies=None):
         if key.lower() == 'access-control-allow-origin':
             return response.headers
     return {}
+
+
+def preflight(url, headers, origin, timeout=10, proxies=None):
+    # the OPTIONS request a browser sends before PUT/DELETE or a request with an Authorization header
+    headers = dict(headers)
+    headers.update({'Origin': origin, 'Access-Control-Request-Method': 'PUT',
+                    'Access-Control-Request-Headers': 'authorization,content-type'})
+    try:
+        response = requests.options(url, headers=headers, verify=False, timeout=timeout, proxies=proxies)
+    except requests.exceptions.RequestException:
+        return {}
+    return {k.lower(): v for k, v in response.headers.items()}

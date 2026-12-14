@@ -14,7 +14,7 @@ def scan(base, path):
 
 def test_db_loaded():
     # every misconfiguration template must be present and shaped right
-    assert len(details) == 11
+    assert len(details) == 13
     for entry in details.values():
         assert {'class', 'description', 'severity', 'exploitation'} <= set(entry)
 

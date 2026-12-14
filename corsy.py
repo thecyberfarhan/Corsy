@@ -9,7 +9,7 @@ from core.tests import active_tests
 from core.utils import host, prompt, format_result, extractHeaders, create_url_list, create_stdin_list, dedupe
 from core.colors import bad, end, red, run, good, grey, green, white, yellow
 
-__version__ = '1.1.0'
+__version__ = '1.2.0'
 
 print('''
     %sＣＯＲＳＹ  %s{%sv%s%s}%s
