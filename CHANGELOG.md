@@ -1,10 +1,11 @@
-#### 1.1.0 (fork)
-
-## 1.2.0 (fork)
+#### 1.2.0 (fork)
 - Keep scanning when the same-origin probe is silent (Spring and similar frameworks)
 - Keep the port at the end of test origins (fixes wrong verdicts on non-default ports)
 - New checks: any subdomain allowed, preflight origin reflected
 - Origin-trust findings without Allow-Credentials are rated low
+
+#### 1.1.0 (fork)
+
 - Fixed findings overwriting each other when scanned in parallel (shared template record)
 - Fixed `-i`/`-u` being ignored when stdin is not a TTY (CI, cron, subprocesses)
 - Fixed failed requests looking like clean hosts: only a refused connection printed anything; added `--timeout`
